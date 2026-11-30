@@ -1,0 +1,35 @@
+name: Attestor self-test
+on:
+  workflow_dispatch:
+permissions: {}
+jobs:
+  synthetic:
+    if: ${{ github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Verify independent review and detached attestation with ephemeral keys
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir=$(mktemp -d "${RUNNER_TEMP}/attestor-test.XXXXXX")
+          trap 'rm -rf -- "$dir"' EXIT
+          cd "$dir"
+          ssh-keygen -q -t ed25519 -N '' -f reviewer
+          ssh-keygen -q -t ed25519 -N '' -f attestor
+          printf 'synthetic-review namespaces="generic-review-v1" %s\n' "$(cat reviewer.pub)" > reviewer.allowed
+          printf 'synthetic-attestor namespaces="generic-attestation-v1" %s\n' "$(cat attestor.pub)" > attestor.allowed
+          printf '%s\n' '{"fixture":"synthetic","verdict":"PASS"}' > report
+          ssh-keygen -Y sign -q -f reviewer -n generic-review-v1 report
+          mv report.sig reviewer.sig
+          ssh-keygen -Y verify -q -f reviewer.allowed -I synthetic-review -n generic-review-v1 -s reviewer.sig < report
+          if ssh-keygen -Y verify -q -f reviewer.allowed -I synthetic-review -n generic-attestation-v1 -s reviewer.sig < report; then
+            exit 1
+          fi
+          printf '%s\n' '{"fixture":"tampered","verdict":"PASS"}' > changed
+          if ssh-keygen -Y verify -q -f reviewer.allowed -I synthetic-review -n generic-review-v1 -s reviewer.sig < changed; then
+            exit 1
+          fi
+          ssh-keygen -Y sign -q -f attestor -n generic-attestation-v1 report
+          ssh-keygen -Y verify -q -f attestor.allowed -I synthetic-attestor -n generic-attestation-v1 -s report.sig < report

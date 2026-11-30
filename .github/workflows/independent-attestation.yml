@@ -1,0 +1,74 @@
+name: Independent attestation
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: independent-attestation
+  cancel-in-progress: false
+jobs:
+  audit:
+    if: ${{ github.ref == 'refs/heads/main' && vars.ISO9000_RELEASE_ENABLED == 'true' }}
+    environment: signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Read fixed private evidence
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          INBOX_ARTIFACT_ID: ${{ secrets.INBOX_ARTIFACT_ID }}
+          INBOX_RUN_ID: ${{ secrets.INBOX_RUN_ID }}
+          INBOX_PRODUCER_SHA: ${{ secrets.INBOX_PRODUCER_SHA }}
+          INBOX_WORKFLOW_ID: ${{ secrets.INBOX_WORKFLOW_ID }}
+          INBOX_ZIP_SHA256: ${{ secrets.INBOX_ZIP_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I transport.py fetch "$RUNNER_TEMP/attestation-input"
+      - name: Run immutable review policy and attest exactly those bytes
+        env:
+          PRIVATE_VERIFIER_B64: ${{ secrets.PRIVATE_VERIFIER_B64 }}
+          PRIVATE_VERIFIER_SHA256: ${{ secrets.PRIVATE_VERIFIER_SHA256 }}
+          PRIVATE_SEMANTICS_B64: ${{ secrets.PRIVATE_SEMANTICS_B64 }}
+          PRIVATE_SEMANTICS_SHA256: ${{ secrets.PRIVATE_SEMANTICS_SHA256 }}
+          PIN_PATHS: ${{ secrets.PIN_PATHS }}
+          PIN_MANIFEST: ${{ secrets.PIN_MANIFEST }}
+          PIN_CANDIDATE: ${{ secrets.PIN_CANDIDATE }}
+          PIN_REVISION: ${{ secrets.PIN_REVISION }}
+          PIN_REVIEW_FILE: ${{ secrets.PIN_REVIEW_FILE }}
+          PIN_PRINCIPAL: ${{ secrets.PIN_PRINCIPAL }}
+          PIN_ORIGIN: ${{ secrets.PIN_ORIGIN }}
+          PIN_AUDIT_COMMIT: ${{ secrets.PIN_AUDIT_COMMIT }}
+          SIGNING_KEY: ${{ secrets.ISO9000_SIGNING_KEY }}
+          ATTESTOR_REGISTRY_B64: ${{ secrets.ATTESTOR_REGISTRY_B64 }}
+          ATTESTOR_REGISTRY_SHA256: ${{ secrets.ATTESTOR_REGISTRY_SHA256 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I audit.py sign "$RUNNER_TEMP/attestation-input" "$RUNNER_TEMP/attestation.sig"
+      - name: Return detached signature privately
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          REPORT_INBOX_RUN_ID: ${{ secrets.REPORT_INBOX_RUN_ID }}
+          AUDIT_COMMIT: ${{ secrets.PIN_AUDIT_COMMIT }}
+          RECEIPT_WORKFLOW_ID: ${{ secrets.RECEIPT_WORKFLOW_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I transport.py dispatch "$RUNNER_TEMP/attestation.sig"
+
+

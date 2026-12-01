@@ -1,0 +1,106 @@
+name: Independent additive attestation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: independent-additive-attestation
+  cancel-in-progress: false
+
+jobs:
+  attest:
+    if: >-
+      github.repository == 'suportemindmarketstudio/iso9000-attestor' &&
+      github.ref == 'refs/heads/main' &&
+      github.run_attempt == 1 &&
+      vars.ISO9000_ADDITIVE_READY == 'true'
+    environment: signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+
+      - name: Receive private evidence
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          INBOX_ARTIFACT_ID: ${{ secrets.ADDITIVE_INBOX_ARTIFACT_ID }}
+          INBOX_RUN_ID: ${{ secrets.ADDITIVE_INBOX_RUN_ID }}
+          INBOX_PRODUCER_SHA: ${{ secrets.ADDITIVE_INBOX_PRODUCER_SHA }}
+          INBOX_WORKFLOW_ID: ${{ secrets.ADDITIVE_INBOX_WORKFLOW_ID }}
+          INBOX_ZIP_SHA256: ${{ secrets.ADDITIVE_INBOX_ZIP_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I transport.py fetch \
+            "$RUNNER_TEMP/additive-input"
+
+      - name: Reproduce independent audit
+        env:
+          POLICY_PIN: ${{ secrets.ADDITIVE_POLICY_SHA256 }}
+          AUDITOR_PIN: ${{ secrets.ADDITIVE_AUDITOR_SHA256 }}
+          REPORT_PIN: ${{ secrets.ADDITIVE_REPORT_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          D="$RUNNER_TEMP/additive-input"
+
+          printf '%s  %s\n' \
+            "$POLICY_PIN" "$D/policy.json" \
+            "$AUDITOR_PIN" "$D/audit_e001.py" |
+              sha256sum -c --status
+
+          timeout 45s python3 -I -B "$D/audit_e001.py" \
+            --input "$D/input" \
+            --policy "$D/policy.json" \
+            --policy-sha256 "$POLICY_PIN" \
+            --output "$RUNNER_TEMP/additive-report.json" \
+            >/dev/null
+
+          printf '%s  %s\n' \
+            "$REPORT_PIN" "$RUNNER_TEMP/additive-report.json" |
+              sha256sum -c --status
+
+          echo "INDEPENDENT_REPORT_REPRODUCED"
+
+      - name: Institutional signature
+        env:
+          SIGNING_KEY: ${{ secrets.ISO9000_SIGNING_KEY }}
+          REGISTRY_B64: ${{ secrets.ADDITIVE_REGISTRY_B64 }}
+          REGISTRY_PIN: ${{ secrets.ADDITIVE_REGISTRY_SHA256 }}
+          REPORT_PIN: ${{ secrets.ADDITIVE_REPORT_SHA256 }}
+          POLICY_PIN: ${{ secrets.ADDITIVE_POLICY_SHA256 }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I additive_sign.py \
+            "$RUNNER_TEMP/additive-report.json" \
+            "$RUNNER_TEMP/additive-report.sig"
+
+      - name: Return privately
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          RECEIPT_WORKFLOW_ID: ${{ secrets.ADDITIVE_RECEIPT_WORKFLOW_ID }}
+          REPORT_PIN: ${{ secrets.ADDITIVE_REPORT_SHA256 }}
+          POLICY_PIN: ${{ secrets.ADDITIVE_POLICY_SHA256 }}
+          INBOX_RUN_ID: ${{ secrets.ADDITIVE_INBOX_RUN_ID }}
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I additive_return.py \
+            "$RUNNER_TEMP/additive-report.json" \
+            "$RUNNER_TEMP/additive-report.sig"

@@ -3,6 +3,7 @@ import base64,hashlib,json,os,re,subprocess,sys,tempfile,time
 from pathlib import Path
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 import transport
+import policy_v2
 
 NS='mms-oc0014-publicacao-gate1-v1'
 SIGNER='iso9000-v2-uid984'
@@ -16,6 +17,18 @@ def read(p,maxsize=128000):
     need(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<=maxsize)
     b=p.read_bytes();need(0<len(b)<=maxsize);return b
 def review(path):
+    auth=os.environ.get('POLICY_AUTH','fixed')
+    need(auth in ('fixed','signed'))
+    if auth=='signed':
+        need({p.name for p in path.iterdir()}=={k+'.json' for k in policy_v2.FILES})
+        evidence={k:read(path/(k+'.json')) for k in policy_v2.FILES}
+        a=policy_v2.verify(evidence,field('FINAL_REQUEST'))
+        need(a['oc']==field('FINAL_OC',r'OC-[0-9]{4}') and
+             all(a[k]==field('FINAL_'+k.upper()) for k in ('package','manifesto','base')))
+        now=int(time.time())
+        return can(dict(oc=a['oc'],action='PUBLICAR_'+a['oc'].replace('-',''),destination='PAINEL_OFICIAL',
+          scope='PRODUCAO',package=a['package'],manifesto=a['manifesto'],base=a['base'],signer=SIGNER,uid=984,
+          decision='APROVADO',issued=now,expires=min(now+3600,a['expires']),runtime=a['runtime']))
     need({p.name for p in path.iterdir()}=={'policy.json','request.json','passkey.json','receiver.json'})
     policy,request,passkey,receiver=[read(path/n) for n in ('policy.json','request.json','passkey.json','receiver.json')]
     need(digest(policy)==field('FINAL_POLICY_SHA256'))
@@ -73,6 +86,11 @@ def deliver(output):
         need(info['private'] is True and str(info['id'])==repository)
         data={'ref':'main','inputs':{'request_sha256':field('FINAL_REQUEST'),'laudo_b64':b64('laudo.json'),
               'signature_b64':b64('laudo.sig'),'inbox_run_id':rid,'signer_run_id':signer_run,'signer_commit':signer_commit}}
+        if os.environ.get('POLICY_AUTH','fixed')=='signed':
+            source=Path(os.environ['RUNNER_TEMP'])/'final-gate1-input'
+            evidence={k:read(source/(k+'.json')) for k in policy_v2.FILES}
+            policy_v2.verify(evidence,field('FINAL_REQUEST'))
+            data['inputs'].update(policy_auth='signed',**policy_v2.payload(evidence))
         with transport.request_api(f'/repos/{repo}/actions/workflows/{workflow}/dispatches',token,data) as response:
             need(response.status in (200,204))
     finally:transport.revoke_installation(token)

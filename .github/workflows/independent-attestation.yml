@@ -1,6 +1,27 @@
 name: Independent attestation
 on:
   workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [legacy, final]
+        default: legacy
+      oc:
+        type: string
+      request_sha256:
+        type: string
+      package_sha256:
+        type: string
+      manifest_sha256:
+        type: string
+      base_sha256:
+        type: string
+      private_artifact_id:
+        type: string
+      private_run_id:
+        type: string
+      private_zip_sha256:
+        type: string
 permissions:
   contents: read
 concurrency:
@@ -8,7 +29,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   audit:
-    if: ${{ github.ref == 'refs/heads/main' && vars.ISO9000_RELEASE_ENABLED == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'legacy' && vars.ISO9000_RELEASE_ENABLED == 'true' }}
     environment: signing
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -70,5 +91,59 @@ jobs:
           set -euo pipefail
           umask 077
           python3 -I transport.py dispatch "$RUNNER_TEMP/attestation.sig"
-
-
+  final:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'final' && vars.ISO9000_FINAL_GATE1_ENABLED == 'true' }}
+    environment: signing
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      FINAL_OC: ${{ inputs.oc }}
+      FINAL_REQUEST: ${{ inputs.request_sha256 }}
+      FINAL_PACKAGE: ${{ inputs.package_sha256 }}
+      FINAL_MANIFESTO: ${{ inputs.manifest_sha256 }}
+      FINAL_BASE: ${{ inputs.base_sha256 }}
+      INBOX_RUN_ID: ${{ inputs.private_run_id }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch trusted private evidence
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          INBOX_ARTIFACT_ID: ${{ inputs.private_artifact_id }}
+          INBOX_ZIP_SHA256: ${{ inputs.private_zip_sha256 }}
+          INBOX_PRODUCER_SHA: ${{ vars.FINAL_INBOX_PRODUCER_SHA }}
+          INBOX_WORKFLOW_ID: ${{ vars.FINAL_INBOX_WORKFLOW_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I transport.py fetch "$RUNNER_TEMP/final-gate1-input"
+      - name: Audit and sign final Gate 1
+        env:
+          FINAL_POLICY_SHA256: ${{ vars.FINAL_GATE1_POLICY_SHA256 }}
+          FINAL_ALLOWED_SIGNERS_SHA256: ${{ vars.FINAL_ALLOWED_SIGNERS_SHA256 }}
+          FINAL_ALLOWED_SIGNERS_B64: ${{ vars.FINAL_ALLOWED_SIGNERS_B64 }}
+          SIGNING_KEY: ${{ secrets.ISO9000_SIGNING_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I final_gate1.py sign "$RUNNER_TEMP/final-gate1-input" "$RUNNER_TEMP/final-gate1-output"
+      - name: Return signed final Gate 1 privately
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          FINAL_RECEIPT_WORKFLOW_ID: ${{ vars.FINAL_RECEIPT_WORKFLOW_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I final_gate1.py return "$RUNNER_TEMP/final-gate1-output"

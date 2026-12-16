@@ -6,6 +6,12 @@ on:
         type: choice
         options: [legacy, final]
         default: legacy
+      policy_auth:
+        type: choice
+        options: [fixed, signed]
+        default: fixed
+      private_producer_sha:
+        type: string
       oc:
         type: string
       request_sha256:
@@ -92,11 +98,14 @@ jobs:
           umask 077
           python3 -I transport.py dispatch "$RUNNER_TEMP/attestation.sig"
   final:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'final' && vars.ISO9000_FINAL_GATE1_ENABLED == 'true' }}
+    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'final' && vars.ISO9000_FINAL_GATE1_ENABLED == 'true' && ((inputs.policy_auth == 'signed' && vars.ISO9000_POLICY_V2_ENABLED == 'true' && vars.ISO9000_POLICY_DISPATCH_ACTOR_ID != '' && github.actor_id == vars.ISO9000_POLICY_DISPATCH_ACTOR_ID) || (inputs.policy_auth == 'fixed' && vars.ISO9000_POLICY_V2_ENABLED != 'true')) }}
     environment: signing
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
+      POLICY_AUTH: ${{ inputs.policy_auth }}
+      FINAL_POLICY_ISSUER_B64: ${{ vars.FINAL_POLICY_ISSUER_B64 }}
+      FINAL_POLICY_ISSUER_SHA256: ${{ vars.FINAL_POLICY_ISSUER_SHA256 }}
       FINAL_OC: ${{ inputs.oc }}
       FINAL_REQUEST: ${{ inputs.request_sha256 }}
       FINAL_PACKAGE: ${{ inputs.package_sha256 }}
@@ -116,7 +125,7 @@ jobs:
           INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
           INBOX_ARTIFACT_ID: ${{ inputs.private_artifact_id }}
           INBOX_ZIP_SHA256: ${{ inputs.private_zip_sha256 }}
-          INBOX_PRODUCER_SHA: ${{ vars.FINAL_INBOX_PRODUCER_SHA }}
+          INBOX_PRODUCER_SHA: ${{ inputs.policy_auth == 'signed' && inputs.private_producer_sha || vars.FINAL_INBOX_PRODUCER_SHA }}
           INBOX_WORKFLOW_ID: ${{ vars.FINAL_INBOX_WORKFLOW_ID }}
         shell: bash
         run: |

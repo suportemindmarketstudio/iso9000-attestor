@@ -1,4 +1,4 @@
-"""Manual Gate 1 admission. Verify signed ISO review; never manufacture one."""
+"""Origin-neutral Gate 1 admission. Verify signed ISO review; never manufacture one."""
 import base64
 import hashlib
 import json
@@ -10,7 +10,6 @@ import time
 from pathlib import Path
 
 HEX = re.compile(r'[a-f0-9]{64}\Z')
-MANUAL = re.compile(r'MANUAL-[0-9]{8}-[a-f0-9]{16}\Z')
 IDENT = re.compile(r'[A-Za-z0-9_.:-]{1,96}\Z')
 FIELDS = frozenset(('request', 'policy', 'policy_signature'))
 BIND = frozenset(('origem', 'pedido', 'pacote', 'manifesto', 'base',
@@ -20,7 +19,7 @@ NS = 'mms-iso9000-policy-v2'
 
 def require(condition):
     if not condition:
-        raise ValueError('ISO9000 manual policy rejected')
+        raise ValueError('ISO9000 delivery policy rejected')
 
 def sha(raw):
     return hashlib.sha256(raw).hexdigest()
@@ -39,15 +38,15 @@ def verify(raw, request_sha, now=None):
     r = json.loads(raw['request'])
     s = json.loads(raw['policy'])
     require(type(r) is dict and set(r) == BIND and canon(r) == raw['request'])
-    require(r['origem'] == 'MANUAL' and MANUAL.fullmatch(r['pedido']))
-    require(r['alvo'] == 'diorama' and IDENT.fullmatch(r['versao']))
+    require(all(type(r[k]) is str and IDENT.fullmatch(r[k]) and r[k] not in ('.','..') for k in ('origem', 'pedido')))
+    require(all(type(r[k]) is str and IDENT.fullmatch(r[k]) and r[k] not in ('.','..') for k in ('alvo', 'versao')))
     require(all(type(r[k]) is str and HEX.fullmatch(r[k]) for k in (
         'pacote', 'manifesto', 'base', 'reversao', 'evidencia', 'artefato')))
     extras = {'schema', 'auditor_uid', 'escopo', 'request_sha256', 'decisao',
               'revisao_visual', 'emitido', 'expira'}
     require(type(s) is dict and set(s) == BIND | extras and canon(s) == raw['policy'])
     require(all(s[k] == r[k] for k in BIND))
-    require(s['schema'] == 'MMS_ISO_MANUAL_V1' and s['auditor_uid'] == 984
+    require(s['schema'] == 'MMS_ISO_PEDIDO_V1' and s['auditor_uid'] == 984
             and s['escopo'] == 'AUDITORIA_SEM_PUBLICACAO' and s['request_sha256'] == request_sha)
     require(s['decisao'] in ('APROVADO', 'REPROVADO')
             and type(s['revisao_visual']) is bool

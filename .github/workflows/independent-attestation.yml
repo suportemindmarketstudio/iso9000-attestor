@@ -201,4 +201,17 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          python3 -I manual_gate1_v1.py "$RUNNER_TEMP/manual-gate1-input" "$RUNNER_TEMP/manual-gate1-output"
+          python3 -I manual_gate1_v1.py sign "$RUNNER_TEMP/manual-gate1-input" "$RUNNER_TEMP/manual-gate1-output"
+      - name: Return signed manual Gate 1 privately
+        env:
+          APP_ID: ${{ secrets.ATTEST_APP_ID }}
+          APP_INSTALLATION_ID: ${{ secrets.ATTEST_APP_INSTALLATION_ID }}
+          APP_PRIVATE_KEY: ${{ secrets.ATTEST_APP_PRIVATE_KEY }}
+          INBOX_REPO: ${{ secrets.INBOX_REPO }}
+          INBOX_REPO_ID: ${{ secrets.INBOX_REPO_ID }}
+          FINAL_RECEIPT_WORKFLOW_ID: ${{ vars.FINAL_RECEIPT_WORKFLOW_ID }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          python3 -I manual_gate1_v1.py return "$RUNNER_TEMP/manual-gate1-input" "$RUNNER_TEMP/manual-gate1-output"

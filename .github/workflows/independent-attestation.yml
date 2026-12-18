@@ -4,7 +4,7 @@ on:
     inputs:
       mode:
         type: choice
-        options: [legacy, final, manual_final]
+        options: [legacy, final, delivery_final]
         default: legacy
       policy_auth:
         type: choice
@@ -157,8 +157,8 @@ jobs:
           umask 077
           python3 -I final_gate1.py return "$RUNNER_TEMP/final-gate1-output"
 
-  manual_final:
-    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'manual_final' && vars.ISO9000_FINAL_GATE1_ENABLED == 'true' && ((inputs.policy_auth == 'signed' && vars.ISO9000_POLICY_V2_ENABLED == 'true' && vars.ISO9000_POLICY_DISPATCH_ACTOR_ID != '' && github.actor_id == vars.ISO9000_POLICY_DISPATCH_ACTOR_ID)) }}
+  delivery_final:
+    if: ${{ github.ref == 'refs/heads/main' && inputs.mode == 'delivery_final' && vars.ISO9000_FINAL_GATE1_ENABLED == 'true' && ((inputs.policy_auth == 'signed' && vars.ISO9000_POLICY_V2_ENABLED == 'true' && vars.ISO9000_POLICY_DISPATCH_ACTOR_ID != '' && github.actor_id == vars.ISO9000_POLICY_DISPATCH_ACTOR_ID)) }}
     environment: signing
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -191,7 +191,7 @@ jobs:
           set -euo pipefail
           umask 077
           python3 -I transport.py fetch "$RUNNER_TEMP/manual-gate1-input"
-      - name: Sign independently reviewed manual Gate 1
+      - name: Sign independently reviewed delivery Gate 1
         env:
           FINAL_POLICY_SHA256: ${{ vars.FINAL_GATE1_POLICY_SHA256 }}
           FINAL_ALLOWED_SIGNERS_SHA256: ${{ vars.FINAL_ALLOWED_SIGNERS_SHA256 }}

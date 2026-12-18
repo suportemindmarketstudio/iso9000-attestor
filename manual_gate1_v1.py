@@ -17,7 +17,7 @@ def sign_manual(source, output):
     for key, name in (('pacote', 'FINAL_PACKAGE'), ('manifesto', 'FINAL_MANIFESTO'), ('base', 'FINAL_BASE')):
         if s[key] != final_gate1.field(name):
             raise ValueError('manual launch does not match independent review')
-    result = {'rota':'MANUAL', 'auditor_uid':984, 'pedido_sha256':request,
+    result = {'rota':s['origem'], 'auditor_uid':984, 'pedido_sha256':request,
               'pacote':s['pacote'], 'evidencia':s['evidencia'], 'decisao':s['decisao']}
     final_gate1.sign(final_gate1.can(result), output)
 
@@ -33,12 +33,12 @@ def deliver(output):
     try:
         info=final_gate1.transport.json_api('/repos/'+repo,token)
         final_gate1.need(info['private'] is True and str(info['id'])==repository)
-        data={'ref':'main','inputs':{'mode':'manual_receipt','request_sha256':final_gate1.field('FINAL_REQUEST'),'laudo_b64':b64('laudo.json'),
+        data={'ref':'main','inputs':{'mode':'delivery_receipt','request_sha256':final_gate1.field('FINAL_REQUEST'),'laudo_b64':b64('laudo.json'),
               'signature_b64':b64('laudo.sig'),'inbox_run_id':rid,'signer_run_id':signer_run,'signer_commit':signer_commit}}
         source=Path(os.environ['RUNNER_TEMP'])/'manual-gate1-input'
         evidence={k:final_gate1.read(source/(k+'.json'),16000) for k in manual_policy_v1.FIELDS}
         policy=manual_policy_v1.verify(evidence,final_gate1.field('FINAL_REQUEST'))
-        expected=dict(rota='MANUAL',auditor_uid=984,pedido_sha256=final_gate1.field('FINAL_REQUEST'),
+        expected=dict(rota=policy['origem'],auditor_uid=984,pedido_sha256=final_gate1.field('FINAL_REQUEST'),
                       pacote=policy['pacote'],evidencia=policy['evidencia'],decisao=policy['decisao'])
         final_gate1.need(final_gate1.read(output/'laudo.json',16000)==manual_policy_v1.canon(expected))
         data['inputs'].update(policy_auth='signed',**{k+'_b64':base64.b64encode(v).decode('ascii') for k,v in evidence.items()})
